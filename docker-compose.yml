@@ -20,9 +20,12 @@ services:
     image: ghcr.io/suryandi-wijaya/etl-rust:latest-amd64
     restart: unless-stopped
     ports:
-      - "8787:8787"
+      # Localhost by default: use a TLS reverse proxy for remote access.
+      - "127.0.0.1:8787:8787"
     environment:
       ETL_SEED_ADMIN_PASSWORD: ${ETL_SEED_ADMIN_PASSWORD:-}
+      ETL_SEED_EDITOR_PASSWORD: ${ETL_SEED_EDITOR_PASSWORD:-}
+      ETL_SEED_VIEWER_PASSWORD: ${ETL_SEED_VIEWER_PASSWORD:-}
       ETL_EXECUTION_MODE: queue
       ETL_SCHEDULER_ENABLED: "0"
       ETL_ALLOW_MANAGED_WORKERS: "0"
@@ -31,6 +34,11 @@ services:
       ETL_NODE_RETRY_DELAY_MS: "500"
       ETL_DATABASE_URL: "postgres://etl:${ETL_PG_PASSWORD:-change-me-postgres}@postgres:5432/etl"
       ETL_PG_SYNC_SECS: "5"
+      ETL_CONNECTOR_ENV_ALLOW: ${ETL_CONNECTOR_ENV_ALLOW:-}
+      ETL_TRUST_PROXY_HEADERS: ${ETL_TRUST_PROXY_HEADERS:-0}
+      ETL_JOB_MAX_RUNTIME_SECS: ${ETL_JOB_MAX_RUNTIME_SECS:-0}
+      ETL_PG_SSLMODE: ${ETL_PG_SSLMODE:-prefer}
+      ETL_PG_STRICT_START: ${ETL_PG_STRICT_START:-0}
     volumes:
       - etl-data:/data
       - /var/run/docker.sock:/var/run/docker.sock
@@ -51,6 +59,9 @@ services:
       ETL_SCHEDULER_INTERVAL_SECS: "20"
     volumes:
       - etl-data:/data
+    # The image HEALTHCHECK probes the web UI; the scheduler serves no HTTP.
+    healthcheck:
+      disable: true
 
 volumes:
   etl-data:

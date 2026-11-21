@@ -23,14 +23,18 @@ Rust/WASM frontend.
   same Studio-style editor, validation and run status, organised in folders.
 - **Folders** for pipelines and chains, with environment-scoped navigation.
 
-### Nodes & connectors (75 node types)
+### Nodes & connectors (75 defined, 63 enabled)
 
-- **Database:** PostgreSQL, Redshift, MySQL, MongoDB (source and sink).
-- **Analytics:** BigQuery and Snowflake (source and sink).
-- **Object storage:** Amazon S3, Google Cloud Storage, Azure Blob (source and sink).
+- **Database:** PostgreSQL, MySQL, MongoDB (source and sink); Redshift (preview
+  — hidden until live-validated).
+- **Analytics:** BigQuery (source and sink); Snowflake (preview — hidden until
+  live-validated).
+- **Object storage:** Google Cloud Storage (source and sink); Amazon S3 and
+  Azure Blob (preview — hidden until live-validated).
 - **Data lake table format:** Apache Iceberg (source and sink) through a REST
   catalog, with S3 / GCS / Azure Data Lake / local storage backends.
-- **Messaging:** Kafka, Google Pub/Sub, RabbitMQ (source and sink).
+- **Messaging:** Google Pub/Sub (source and sink); Kafka and RabbitMQ (preview
+  — hidden until live-validated).
 - **Files:** CSV, JSON/JSONL, Parquet, Avro, Excel (xlsx), XML, SQLite, plus
   HTTP source and webhook sink.
 - **Transforms:** aggregate, distinct, join, union, pivot/unpivot, window/rank,
@@ -118,6 +122,9 @@ docker pull ghcr.io/suryandi-wijaya/etl-rust:latest-arm64
 In an empty folder, create `.env`:
 
 ```dotenv
+# Pick a strong first-run admin password (min 6 characters). If this is left
+# empty or unset, a random password is generated on first start and printed
+# once in the container logs.
 ETL_SEED_ADMIN_PASSWORD=ChangeMe123
 ETL_PG_PASSWORD=change-me-postgres
 ```
@@ -162,9 +169,13 @@ services:
     image: ghcr.io/suryandi-wijaya/etl-rust:latest-amd64
     restart: unless-stopped
     ports:
-      - "8787:8787"
+      # Localhost only by default: put a TLS reverse proxy in front for remote
+      # access, or change the bind address deliberately for a trusted LAN.
+      - "127.0.0.1:8787:8787"
     environment:
       ETL_SEED_ADMIN_PASSWORD: ${ETL_SEED_ADMIN_PASSWORD:-}
+      ETL_SEED_EDITOR_PASSWORD: ${ETL_SEED_EDITOR_PASSWORD:-}
+      ETL_SEED_VIEWER_PASSWORD: ${ETL_SEED_VIEWER_PASSWORD:-}
       ETL_EXECUTION_MODE: queue
       ETL_SCHEDULER_ENABLED: "0"
       ETL_ALLOW_MANAGED_WORKERS: "0"
@@ -173,6 +184,12 @@ services:
       ETL_NODE_RETRY_DELAY_MS: "500"
       ETL_DATABASE_URL: "postgres://etl:${ETL_PG_PASSWORD:-change-me-postgres}@postgres:5432/etl"
       ETL_PG_SYNC_SECS: "5"
+      # Optional hardening knobs:
+      ETL_CONNECTOR_ENV_ALLOW: ${ETL_CONNECTOR_ENV_ALLOW:-}
+      ETL_TRUST_PROXY_HEADERS: ${ETL_TRUST_PROXY_HEADERS:-0}
+      ETL_JOB_MAX_RUNTIME_SECS: ${ETL_JOB_MAX_RUNTIME_SECS:-0}
+      ETL_PG_SSLMODE: ${ETL_PG_SSLMODE:-prefer}
+      ETL_PG_STRICT_START: ${ETL_PG_STRICT_START:-0}
     volumes:
       - etl-data:/data
       - /var/run/docker.sock:/var/run/docker.sock
@@ -202,6 +219,9 @@ services:
       ETL_SCHEDULER_INTERVAL_SECS: "20"
     volumes:
       - etl-data:/data
+    # The image HEALTHCHECK probes the web UI; the scheduler serves no HTTP.
+    healthcheck:
+      disable: true
     deploy:
       resources:
         limits:
@@ -249,10 +269,13 @@ docker compose ps
 
 ### 5. Sign in
 
-Open <http://localhost:8787> and sign in with `admin` / `ChangeMe123` **on a
-new, empty volume** (or `admin123` if `ETL_SEED_ADMIN_PASSWORD` was omitted).
-If you have started this stack before, the existing volume keeps the old admin
-password — use `admin` / `admin123` first, then change it from the account menu.
+Open <http://localhost:8787> and sign in as `admin` with the password from your
+`.env` **on a new, empty volume**. If `ETL_SEED_ADMIN_PASSWORD` was left empty,
+the first start generated a random admin password: it is printed to the container
+output (`docker compose logs etl-studio`, line `First-run admin password: …`) and
+saved to `/data/.first-run-admin-password` (mode 0600). Change it right after
+login and delete that file. If you have started this stack before, the existing
+volume keeps the previous admin password.
 
 `ETL_SEED_ADMIN_PASSWORD` is only applied on the very first run when
 `/data/auth.db` does not exist; changing `.env` later does not reset an existing
@@ -276,7 +299,7 @@ Yes. macOS / Linux:
 ```bash
 docker volume create etl-data
 docker run -d --name etl-studio --restart unless-stopped \
-  -p 8787:8787 -v etl-data:/data \
+  -p 127.0.0.1:8787:8787 -v etl-data:/data \
   ghcr.io/suryandi-wijaya/etl-rust:latest-amd64
 ```
 
@@ -285,7 +308,7 @@ Windows PowerShell:
 ```powershell
 docker volume create etl-data
 docker run -d --name etl-studio --restart unless-stopped `
-  -p 8787:8787 -v etl-data:/data `
+  -p 127.0.0.1:8787:8787 -v etl-data:/data `
   ghcr.io/suryandi-wijaya/etl-rust:latest-amd64
 ```
 
@@ -301,10 +324,11 @@ container creates `/data/auth.db` for the first time. If the `etl-data` volume
 (or the PostgreSQL mirror in `etl-pg`) already exists, the password and users are
 restored from there, so `.env` changes are ignored.
 
-- Existing installation: sign in with the previous password (default
-  `admin` / `admin123`) and change it from the account menu.
+- Existing installation: sign in with the previous admin password and change
+  it from the account menu.
 - Truly fresh start: `docker compose down -v` deletes all volumes, including
-  pipelines and users, then `docker compose up -d` seeds `ChangeMe123` again.
+  pipelines and users. The next start seeds the admin password from `.env`, or
+  generates a random one and prints it in the container logs.
 - Never run `docker compose down -v` on an installation whose data you need.
 
 </details>
@@ -451,8 +475,11 @@ workers; the web process never executes pipelines inline.
 <details>
 <summary><strong>Security notes</strong></summary>
 
-- Change the seeded `admin` password immediately.
-- Put the app behind HTTPS/reverse proxy; do not expose port `8787` publicly.
+- Compose publishes `8787` on `127.0.0.1` only by default; put the app behind
+  an HTTPS reverse proxy before exposing it beyond localhost.
+- Set a strong `ETL_SEED_ADMIN_PASSWORD` for reproducible installs. Without it
+  the first start generates a random password printed once in the logs — change
+  it after login.
 - Keep `/data` and backups private; they contain credentials.
 - The Docker socket mount gives the web container host-level Docker access; only
   enable it for trusted administrators, or remove it and run worker containers
@@ -464,8 +491,16 @@ workers; the web process never executes pipelines inline.
 
 Every image release updates this section. Newest version first.
 
-### Unreleased — 2026-11-13
+### 0.8.1 — 2026-11-21
 
+- **Safer defaults:** when `ETL_SEED_ADMIN_PASSWORD` is not set, the first start now generates a random admin password, prints it once in the container logs and saves it to `/data/.first-run-admin-password` (mode 0600) — change it after login and delete the file; set the variable for reproducible installs. The `editor`/`viewer` demo accounts are opt-in via `ETL_SEED_EDITOR_PASSWORD` / `ETL_SEED_VIEWER_PASSWORD`, and the Compose quick start binds to `127.0.0.1` only — use a TLS reverse proxy for remote access.
+- **Data safety:** destructive database sink modes build their output in a staging table and swap it in atomically, and streaming `Fill Null` statistics fall back to the batch engine so results do not depend on chunk boundaries.
+- **Security hardening:** connector `${VAR}` interpolation now requires an explicit `ETL_CONNECTOR_ENV_ALLOW` allowlist; login rate limiting uses the socket peer unless `ETL_TRUST_PROXY_HEADERS=1` is set behind a trusted proxy; MySQL connection tests verify TLS; testing a saved connection with overrides requires write permission; folder-scoped access is enforced on deploy/status/lineage.
+- **Web hardening:** API/UI responses now carry baseline security headers (MIME-sniffing, clickjacking, referrer and browser-permission protections).
+- **Reliability:** graceful SIGTERM shutdown with worker drain, per-job runtime limit (`ETL_JOB_MAX_RUNTIME_SECS`), cross-process scheduler lock, RabbitMQ preview no longer consumes messages, read-only source-query enforcement, errors instead of silent data coercion/schema drift, one-level canvas undo and unsaved-change guards, a persistent queued-run banner, save-time cycle validation, boot-error retry, and small-screen pane toggles.
+- **Supply-chain visibility:** the repository ships `SECURITY.md`, weekly Dependabot updates for Cargo and GitHub Actions, and a CI `cargo audit` gate; residual advisories that need incompatible major upgrades are documented with rationale in `.cargo/audit.toml`.
+- **Safer storage defaults:** `/data/local` is now a dedicated `etl-local` volume instead of a read-write mount of the operator's home directory; set `ETL_LOCAL_FILES_DIR=/path` when you explicitly want to expose a host folder.
+- **Versioned releases:** images now publish immutable version tags — multi-arch `v0.8.1` plus `v0.8.1-amd64` / `v0.8.1-arm64` — alongside the moving `latest-amd64` / `latest-arm64` tags. Publishing is gated on the release checks and a post-publish health check, and images ship with an SBOM and build provenance attestation. Use the digest of `v0.8.1` from `docker buildx imagetools inspect` when you need a fixed rollback target.
 - **License:** the application is now proprietary software, free to self-host; redistribution, resale, white-labeling, and hosted or managed service offerings require a commercial license. The license text ships with the image at `/app/LICENSE`, third-party license notices at `/app/THIRD_PARTY_NOTICES.md`, and this setup-guide repository is provided free to read and use for installing ETL Studio under the ETL Studio Documentation License.
 - **Home and Designer merged:** the topbar now has a single landing entry — **Home**. The standalone Designer page is gone; its **New pipeline** name+folder dialog now lives on Home, and the old `/designer` URL redirects to Home.
 - **Create actions live in their sections:** the New folder / New pipeline / New chain buttons now sit in the Folders, Pipelines and Chains section headers instead of the search toolbar; the Home **Recent designs** panel was removed.
@@ -476,6 +511,9 @@ Every image release updates this section. Newest version first.
 - **Deploy connections, separate lists:** the Deploy page now has independent **Connections**, **Pipelines** and **Chains** lists; saved connections can be deployed between environments (encrypted config copied, matched by name + kind) and deploy first so dependent pipelines work in the same batch.
 - **Consistent page design:** every menu (Home, Operations, System, Connections, Chains, Deploy, Help, Administration) shares the same page header, section headers, button hierarchy and spacing; Administration is now a regular menu page instead of a full-screen console. The rules are documented in `DESIGN_SYSTEM.md`.
 - **Unnest Array reads nested paths:** the **Unnest Array** node now accepts a dotted/bracket JSON path (e.g. `data.pengguna.pesanan`) as its array column, so nested arrays can be exploded without flattening first. A new **Drop source column** option removes the exploded value so only the merged fields remain.
+- **Health status:** worker containers created from the UI no longer inherit the web image's HTTP health probe, and the scheduler container disables it, so neither shows a permanent "unhealthy" state.
+- **Clearer backups:** the volume name depends on the Compose file — the quick-start/GHCR compose uses `etl-studio_etl-data` / `etl-studio_etl-pg`, the repository compose uses `etl-studio-data` / `etl-studio-pg`. Check `docker volume ls` before backing up; the docs cover both.
+- **Honest node catalog:** the node reference now shows a status per node. The 12 preview connectors (S3, Azure Blob, Kafka, RabbitMQ, Redshift and Snowflake sources/sinks) are marked as defined but hidden until live-validated; the catalog says **75 defined, 63 enabled**.
 
 ### 0.8.0 — 2026-11-08
 
