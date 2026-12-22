@@ -104,6 +104,20 @@ Rust/WASM frontend.
 - **Compact architecture-specific image.** Around 440 MB uncompressed for
   both `linux/amd64` and `linux/arm64`.
 
+## Built with AI? Plan for production after the AI engineer leaves
+
+AI can write a pipeline in minutes. The harder question is who runs, changes
+and recovers it when the person who prompted the AI is no longer there. ETL
+Studio is the operating layer for the people who own the data: pipelines and
+chains are visible and editable in the Studio, schedules run on the server,
+connections are encrypted and permission-managed, runs leave history, and the
+runtime does not depend on an LLM provider. The AI builder is optional.
+
+Read the guide: [When the AI engineer leaves — production maintenance for
+AI-built data platforms](docs/ai-maintenance.md). It includes a risk-by-risk
+breakdown of what the tool does (and does not) solve, plus a handover checklist
+and a "the AI engineer is gone" test you can run before you need it.
+
 ## Setup
 
 ### 1. Download the image
@@ -387,7 +401,7 @@ docker pull ghcr.io/suryandi-wijaya/etl-rust:latest-arm64
 ```
 
 In Compose set `ETL_IMAGE=ghcr.io/suryandi-wijaya/etl-rust:latest-arm64` (the
-default is the amd64 tag). There is no multi-arch `latest` tag by design.
+default is the amd64 tag). Images are published per-architecture only — there is no multi-arch `v<version>` or `latest` tag by design.
 </details>
 
 <details>
@@ -473,6 +487,16 @@ workers; the web process never executes pipelines inline.
 </details>
 
 <details>
+<summary><strong>Do we need an AI engineer to run ETL Studio?</strong></summary>
+
+No. The AI pipeline builder is optional — the runtime, scheduler, workers,
+previews and runs do not call an LLM. Day-to-day operation needs an
+administrator and data owners, not an AI engineer. See the guide
+[When the AI engineer leaves](docs/ai-maintenance.md) for the handover
+checklist and what remains the team's responsibility.
+</details>
+
+<details>
 <summary><strong>Security notes</strong></summary>
 
 - Compose publishes `8787` on `127.0.0.1` only by default; put the app behind
@@ -491,6 +515,13 @@ workers; the web process never executes pipelines inline.
 
 Every image release updates this section. Newest version first.
 
+### Unreleased
+
+- **Schedules are timezone-aware:** each schedule stores an IANA timezone (default UTC) and its cron is evaluated there; next/last timestamps stay UTC and are shown in your profile timezone.
+- **Backfill:** enqueue one run per cron occurrence for a past date window (up to 366 days / 1000 runs), idempotent per occurrence and available to users with `pipelines:run` in queue mode.
+- **Dataset/output retention:** opt-in `ETL_RETENTION_DATASET_DAYS` / `_MAX_MB` and `ETL_RETENTION_OUTPUT_DAYS` / `_MAX_MB` prune old files by age/size; referenced datasets and outputs newer than 10 minutes are never removed.
+- **New guide — production after the AI engineer leaves:** [docs/ai-maintenance.md](docs/ai-maintenance.md) explains the maintenance risk of AI-built platforms, how ETL Studio reduces the single-person dependency in data operations, what it does not solve, and a handover checklist the team can actually run.
+
 ### 0.8.1 — 2026-11-21
 
 - **Safer defaults:** when `ETL_SEED_ADMIN_PASSWORD` is not set, the first start now generates a random admin password, prints it once in the container logs and saves it to `/data/.first-run-admin-password` (mode 0600) — change it after login and delete the file; set the variable for reproducible installs. The `editor`/`viewer` demo accounts are opt-in via `ETL_SEED_EDITOR_PASSWORD` / `ETL_SEED_VIEWER_PASSWORD`, and the Compose quick start binds to `127.0.0.1` only — use a TLS reverse proxy for remote access.
@@ -500,7 +531,7 @@ Every image release updates this section. Newest version first.
 - **Reliability:** graceful SIGTERM shutdown with worker drain, per-job runtime limit (`ETL_JOB_MAX_RUNTIME_SECS`), cross-process scheduler lock, RabbitMQ preview no longer consumes messages, read-only source-query enforcement, errors instead of silent data coercion/schema drift, one-level canvas undo and unsaved-change guards, a persistent queued-run banner, save-time cycle validation, boot-error retry, and small-screen pane toggles.
 - **Supply-chain visibility:** the repository ships `SECURITY.md`, weekly Dependabot updates for Cargo and GitHub Actions, and a CI `cargo audit` gate; residual advisories that need incompatible major upgrades are documented with rationale in `.cargo/audit.toml`.
 - **Safer storage defaults:** `/data/local` is now a dedicated `etl-local` volume instead of a read-write mount of the operator's home directory; set `ETL_LOCAL_FILES_DIR=/path` when you explicitly want to expose a host folder.
-- **Versioned releases:** images now publish immutable version tags — multi-arch `v0.8.1` plus `v0.8.1-amd64` / `v0.8.1-arm64` — alongside the moving `latest-amd64` / `latest-arm64` tags. Publishing is gated on the release checks and a post-publish health check, and images ship with an SBOM and build provenance attestation. Use the digest of `v0.8.1` from `docker buildx imagetools inspect` when you need a fixed rollback target.
+- **Versioned releases:** images publish immutable per-architecture version tags — `v0.8.1-amd64` and `v0.8.1-arm64` — alongside the moving `latest-amd64` / `latest-arm64` tags. There is deliberately no multi-arch `v0.8.1`/`latest` tag: pick the tag for the host architecture and pin its digest as the rollback target. Publishing is gated on the release checks and a post-publish health check, and images ship with an SBOM and build provenance attestation.
 - **License:** the application is now proprietary software, free to self-host; redistribution, resale, white-labeling, and hosted or managed service offerings require a commercial license. The license text ships with the image at `/app/LICENSE`, third-party license notices at `/app/THIRD_PARTY_NOTICES.md`, and this setup-guide repository is provided free to read and use for installing ETL Studio under the ETL Studio Documentation License.
 - **Home and Designer merged:** the topbar now has a single landing entry — **Home**. The standalone Designer page is gone; its **New pipeline** name+folder dialog now lives on Home, and the old `/designer` URL redirects to Home.
 - **Create actions live in their sections:** the New folder / New pipeline / New chain buttons now sit in the Folders, Pipelines and Chains section headers instead of the search toolbar; the Home **Recent designs** panel was removed.

@@ -39,6 +39,12 @@ services:
       ETL_JOB_MAX_RUNTIME_SECS: ${ETL_JOB_MAX_RUNTIME_SECS:-0}
       ETL_PG_SSLMODE: ${ETL_PG_SSLMODE:-prefer}
       ETL_PG_STRICT_START: ${ETL_PG_STRICT_START:-0}
+      # Opt-in retention for datasets/outputs (0 = off; dataset pruning keeps
+      # referenced files, output size pruning keeps files <10 min old).
+      ETL_RETENTION_DATASET_DAYS: ${ETL_RETENTION_DATASET_DAYS:-0}
+      ETL_RETENTION_DATASET_MAX_MB: ${ETL_RETENTION_DATASET_MAX_MB:-0}
+      ETL_RETENTION_OUTPUT_DAYS: ${ETL_RETENTION_OUTPUT_DAYS:-0}
+      ETL_RETENTION_OUTPUT_MAX_MB: ${ETL_RETENTION_OUTPUT_MAX_MB:-0}
     volumes:
       - etl-data:/data
       - /var/run/docker.sock:/var/run/docker.sock
