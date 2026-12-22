@@ -106,17 +106,32 @@ Rust/WASM frontend.
 
 ## Built with AI? Plan for production after the AI engineer leaves
 
-AI can write a pipeline in minutes. The harder question is who runs, changes
-and recovers it when the person who prompted the AI is no longer there. ETL
-Studio is the operating layer for the people who own the data: pipelines and
-chains are visible and editable in the Studio, schedules run on the server,
-connections are encrypted and permission-managed, runs leave history, and the
-runtime does not depend on an LLM provider. The AI builder is optional.
+AI can write a pipeline in minutes. Production still needs someone to run,
+change and recover it when the person who prompted the AI is gone. ETL Studio
+is the **operating layer for the data team** — not an AI code-maintenance tool:
 
-Read the guide: [When the AI engineer leaves — production maintenance for
-AI-built data platforms](docs/ai-maintenance.md). It includes a risk-by-risk
-breakdown of what the tool does (and does not) solve, plus a handover checklist
-and a "the AI engineer is gone" test you can run before you need it.
+- **Pipelines are visible and editable.** Canvas, node inspector, previews and
+  readable pipeline definitions let data analysts — not only the person who
+  prompted the AI — understand and change a pipeline.
+- **The runtime is yours.** Schedules run on the server in the schedule's own
+  timezone, workers run inside your infrastructure, and run/job history,
+  retries, dead letters and per-node logs answer "what happened?".
+- **Access is transferable.** Users, roles and folder ACLs, encrypted
+  write-only connections, environment deploy and the audit trail let you hand
+  over without sharing one account; workspace backups keep it recoverable.
+- **The AI builder is optional.** Pipelines, scheduler, workers, previews and
+  runs do not call an LLM — removing the provider key only disables
+  *Build with AI*.
+
+**What it does not solve:** ETL Studio's own source is maintained by the vendor
+(custom Rust code still needs an engineer), and an AI-generated pipeline is
+still a draft — a data owner must review the transformation and preview the
+result.
+
+**The handover test:** two named admins; a non-AI analyst edits and previews a
+pipeline, runs it and retries a failed job; a schedule fires on its own; a
+backup restores on a clean host; and everything still runs after the LLM key is
+removed. If any step needs the departing engineer, it is not production yet.
 
 ## Setup
 
@@ -491,9 +506,9 @@ workers; the web process never executes pipelines inline.
 
 No. The AI pipeline builder is optional — the runtime, scheduler, workers,
 previews and runs do not call an LLM. Day-to-day operation needs an
-administrator and data owners, not an AI engineer. See the guide
-[When the AI engineer leaves](docs/ai-maintenance.md) for the handover
-checklist and what remains the team's responsibility.
+administrator and data owners, not an AI engineer. The section "Built with AI?
+Plan for production after the AI engineer leaves" above lists what remains the
+team's responsibility.
 </details>
 
 <details>
@@ -520,7 +535,7 @@ Every image release updates this section. Newest version first.
 - **Schedules are timezone-aware:** each schedule stores an IANA timezone (default UTC) and its cron is evaluated there; next/last timestamps stay UTC and are shown in your profile timezone.
 - **Backfill:** enqueue one run per cron occurrence for a past date window (up to 366 days / 1000 runs), idempotent per occurrence and available to users with `pipelines:run` in queue mode.
 - **Dataset/output retention:** opt-in `ETL_RETENTION_DATASET_DAYS` / `_MAX_MB` and `ETL_RETENTION_OUTPUT_DAYS` / `_MAX_MB` prune old files by age/size; referenced datasets and outputs newer than 10 minutes are never removed.
-- **New guide — production after the AI engineer leaves:** [docs/ai-maintenance.md](docs/ai-maintenance.md) explains the maintenance risk of AI-built platforms, how ETL Studio reduces the single-person dependency in data operations, what it does not solve, and a handover checklist the team can actually run.
+- **Built with AI? Plan for production after the AI engineer leaves:** a concise section in this README explains how ETL Studio reduces the single-person dependency in data operations, what it does not solve, and the handover test the team can run before the AI engineer is gone.
 
 ### 0.8.1 — 2026-11-21
 
