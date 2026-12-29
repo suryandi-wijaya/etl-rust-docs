@@ -49,7 +49,13 @@ Rust/WASM frontend.
   streaming for large files.
 - **Worker pools** with concurrency, CPU/memory limits and automatic scale-up
   / scale-down of disposable workers.
-- **Scheduler** for cron-driven pipeline runs with environment-scoped history.
+- **Timezone-aware scheduler** — each cron schedule stores an IANA timezone
+  (default UTC); cron is evaluated there across DST, `next_run_at`/`last_run_at`
+  stay UTC, and timestamps display in your profile timezone.
+- **Backfill** — enqueue one run per past cron occurrence for an inclusive date
+  window (queue mode; up to 366 days / 1000 past occurrences). Future slots are
+  ignored, dedupe is durable per occurrence, and canceled/failed attempts can be
+  resubmitted.
 - **Queue mode** routes pipeline *and* chain runs to workers; a run can target a
   pool or a specific worker from the same choose-a-worker dialog.
 
@@ -85,6 +91,10 @@ Rust/WASM frontend.
   storage browser and log viewer.
 - **Preview** samples rows per node without running the full pipeline, and
   **local output** writes results to a mounted folder on your computer.
+- **Dataset/output retention** — opt-in age (days) and size (MiB) caps via
+  `ETL_RETENTION_DATASET_*` / `ETL_RETENTION_OUTPUT_*`; pruning is oldest-first
+  and protects pipeline-referenced datasets, streaming checkpoints and files
+  modified in the last 10 minutes.
 
 ## Why Rust?
 
@@ -530,11 +540,12 @@ team's responsibility.
 
 Every image release updates this section. Newest version first.
 
-### Unreleased
+### 0.8.2 — 2026-12-29
 
-- **Schedules are timezone-aware:** each schedule stores an IANA timezone (default UTC) and its cron is evaluated there; next/last timestamps stay UTC and are shown in your profile timezone.
-- **Backfill:** enqueue one run per cron occurrence for a past date window (up to 366 days / 1000 runs), idempotent per occurrence and available to users with `pipelines:run` in queue mode.
-- **Dataset/output retention:** opt-in `ETL_RETENTION_DATASET_DAYS` / `_MAX_MB` and `ETL_RETENTION_OUTPUT_DAYS` / `_MAX_MB` prune old files by age/size; referenced datasets and outputs newer than 10 minutes are never removed.
+- **Schedules are timezone-aware:** each schedule stores an IANA timezone (default UTC) and its cron is evaluated there; next/last timestamps stay UTC and are shown in your profile timezone. Live scheduling and backfill share one DST-aware occurrence policy (both repeated fall-back instants are separate occurrences).
+- **Backfill:** enqueue one run per past cron occurrence for an inclusive date window (up to 366 days / 1000 past occurrences; default limit 100), available to users with `pipelines:run` in queue mode. Future slots are ignored and counted (capped); dedupe is durable per occurrence across job-history pruning; canceled/failed attempts can be resubmitted; backfill jobs do not block or overwrite the live schedule.
+- **Dataset/output retention:** opt-in `ETL_RETENTION_DATASET_DAYS` / `_MAX_MB` and `ETL_RETENTION_OUTPUT_DAYS` / `_MAX_MB` prune old files by age/size; pruning is fail-closed if a pipeline cannot be read, protects pipeline-referenced datasets and streaming checkpoints, and never size-prunes files modified in the last 10 minutes.
+- **Review hardening:** bounded backfill occurrence scan, limits apply to past occurrences only, marker ownership/locking on retry/replay, and direct tests for DST, markers, ACLs and retention safety.
 - **Built with AI? Plan for production after the AI engineer leaves:** a concise section in this README explains how ETL Studio reduces the single-person dependency in data operations, what it does not solve, and the handover test the team can run before the AI engineer is gone.
 
 ### 0.8.1 — 2026-11-21
